@@ -40,6 +40,8 @@ final class PageController: NSObject, ObservableObject {
     var customFonts: [CustomFont]
 
     var onFinish: ((String, String) -> Void)?
+    var onFontCheck: ((String) -> Void)?
+    private let fontHandler = FontSchemeHandler()
     var onImage: ((URL) -> Void)?
 
     private let startURLString: String?
@@ -69,6 +71,8 @@ final class PageController: NSObject, ObservableObject {
         if #available(iOS 14.0, *) {
             conf.defaultWebpagePreferences.preferredContentMode = settings.desktopUserAgent ? .desktop : .mobile
         }
+
+        conf.setURLSchemeHandler(fontHandler, forURLScheme: FontCatalog.scheme)
 
         let userController = WKUserContentController()
         userController.add(self, name: "wikigg")
@@ -237,7 +241,20 @@ final class PageController: NSObject, ObservableObject {
 
     func applyFonts() {
         let css = FontCatalog.css(for: fontSettings, customFonts: customFonts)
-        webView.evaluateJavaScript(FontCatalog.injectionScript(css: css), completionHandler: nil)
+        webView.evaluateJavaScript(FontCatalog.injectionScript(css: css)) { [weak self] _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                self?.runFontCheck()
+            }
+        }
+    }
+
+    func runFontCheck() {
+        let families = FontCatalog.families(settings: fontSettings, customFonts: customFonts)
+        guard !families.isEmpty else {
+            onFontCheck?("未使用自定义字体")
+            return
+        }
+        webView.evaluateJavaScript(FontCatalog.checkScript(families: families), completionHandler: nil)
     }
 
     func setBanners(hidden: Bool) {
@@ -261,6 +278,7 @@ final class PageController: NSObject, ObservableObject {
             currentURL = url
         }
         onFinish?(pageTitle, currentURL)
+        runFontCheck()
     }
 
     private func armWatchdog() {
@@ -496,8 +514,14 @@ extension PageController: WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any],
-              let type = body["type"] as? String,
-              type == "image",
+              let type = body["type"] as? String else { return }
+        if type == "fontcheck" {
+            if let summary = body["summary"] as? String {
+                DispatchQueue.main.async { self.onFontCheck?(summary) }
+            }
+            return
+        }
+        guard type == "image",
               let src = body["src"] as? String,
               let url = URL(string: src) else { return }
         if url.scheme == "data" || url.scheme == "blob" { return }

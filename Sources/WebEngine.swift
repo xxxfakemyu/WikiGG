@@ -12,7 +12,8 @@ final class WebEngine: ObservableObject {
               customFonts: [CustomFont],
               startURLs: [String: String],
               onFinish: @escaping (UUID, String, String, String) -> Void,
-              onImage: @escaping (URL) -> Void) {
+              onImage: @escaping (URL) -> Void,
+              onFontCheck: @escaping (String) -> Void) {
         var next: [UUID: PageController] = [:]
         for site in sites {
             if let existing = controllers[site.id] {
@@ -33,6 +34,7 @@ final class WebEngine: ObservableObject {
                 onFinish(siteID, title, url, host)
             }
             controller.onImage = onImage
+            controller.onFontCheck = onFontCheck
         }
 
         if next.keys.sorted(by: { $0.uuidString < $1.uuidString }) != controllers.keys.sorted(by: { $0.uuidString < $1.uuidString }) {

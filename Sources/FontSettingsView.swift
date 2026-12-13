@@ -98,6 +98,14 @@ struct FontSettingsView: View {
                                 Label("删除", systemImage: "trash")
                             }
                         }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button {
+                                store.settings.font.body = .custom(font.id)
+                            } label: {
+                                Label("设为正文", systemImage: "textformat")
+                            }
+                            .tint(.blue)
+                        }
                     }
                 }
 
@@ -106,6 +114,14 @@ struct FontSettingsView: View {
                 } label: {
                     Label("导入字体文件", systemImage: "plus.circle")
                 }
+            }
+
+            Section(header: Text("网页内自检"),
+                    footer: Text("打开任意 wiki 页面后自动检测：✓ 表示字体已在网页里加载成功，✗ 表示没加载上。")) {
+                Text(store.fontCheckSummary)
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section(header: Text("内置字体")) {

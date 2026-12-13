@@ -125,6 +125,9 @@ struct RootView: View {
                     },
                     onImage: { url in
                         shareImage(url)
+                    },
+                    onFontCheck: { summary in
+                        store.fontCheckSummary = summary
                     })
     }
 

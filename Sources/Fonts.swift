@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 // MARK: - 字体方案
 
@@ -117,7 +118,9 @@ enum FontCatalog {
     static let openSansStack = "'Open Sans', -apple-system, 'PingFang SC', sans-serif"
     static let rubikStack = "'Rubik', -apple-system, 'PingFang SC', sans-serif"
 
-    private static var base64Cache: [String: String] = [:]
+    static let scheme = "wikiggfont"
+
+    static var base64Cache: [String: String] = [:]
     private static let maxCustomBytes = 12 * 1024 * 1024
 
     static func stack(for choice: FontChoice, customFonts: [CustomFont]) -> String? {
@@ -248,10 +251,11 @@ enum FontCatalog {
         }
 
         for id in plan.customIDs {
-            guard let font = customFonts.first(where: { $0.id == id }),
-                  let (encoded, mimeType, formatType) = base64(forCustom: font) else { continue }
+            guard let font = customFonts.first(where: { $0.id == id }) else { continue }
+            let ext = (font.fileName as NSString).pathExtension.lowercased()
             css += "@font-face{font-family:'\(font.familyName)';"
-            css += "src:url(data:\(mimeType);base64,\(encoded)) format('\(formatType)');"
+            css += "src:url('\(FontCatalog.scheme)://custom/\(font.fileName)') format('\(FontCatalog.format(for: ext))'),"
+            css += "local('\(font.name)');"
             css += "font-weight:100 900;font-style:normal;font-display:swap;}\n"
         }
 
@@ -299,6 +303,45 @@ enum FontCatalog {
         return css
     }
 
+    static func families(settings: FontSettings, customFonts: [CustomFont]) -> [String] {
+        var names: [String] = []
+        let plan = needed(settings: settings, customFonts: customFonts)
+        for asset in plan.assets { names.append(asset.family) }
+        for id in plan.customIDs {
+            if let font = customFonts.first(where: { $0.id == id }) {
+                names.append(font.familyName)
+            }
+        }
+        return names
+    }
+
+    static func checkScript(families: [String]) -> String {
+        let literal = jsString(families)
+        return """
+        (function(){
+          var fams = \(literal);
+          if (!document.fonts || !fams.length) { return; }
+          var out = [];
+          var pending = fams.length;
+          fams.forEach(function(f){
+            document.fonts.load('16px "' + f + '"').then(function(){
+              var ok = document.fonts.check('16px "' + f + '"');
+              out.push(f + (ok ? ' ✓' : ' ✗'));
+            }).catch(function(){
+              out.push(f + ' ✗');
+            }).then(function(){
+              pending -= 1;
+              if (pending === 0) {
+                try {
+                  window.webkit.messageHandlers.wikigg.postMessage({ type: 'fontcheck', summary: out.join(' · ') });
+                } catch (e) {}
+              }
+            });
+          });
+        })();
+        """
+    }
+
     static func injectionScript(css: String) -> String {
         let literal = jsString(css)
         return """
@@ -321,6 +364,43 @@ enum FontCatalog {
         }
         return text
     }
+}
+
+// MARK: - 本地字体协议（自定义字体流式读取）
+
+final class FontSchemeHandler: NSObject, WKURLSchemeHandler {
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(NSError(domain: "WikiGGFont", code: -1))
+            return
+        }
+        let file = url.lastPathComponent
+        let isCustom = (url.host ?? "") == "custom"
+
+        let data: Data?
+        if isCustom {
+            data = try? Data(contentsOf: CustomFontStore.directory.appendingPathComponent(file))
+        } else {
+            data = FontCatalog.bundledData(named: file)
+        }
+
+        guard let payload = data, !payload.isEmpty else {
+            urlSchemeTask.didFailWithError(NSError(domain: "WikiGGFont", code: -2))
+            return
+        }
+
+        let mime = FontCatalog.mime(for: file)
+        let response = URLResponse(url: url,
+                                   mimeType: mime,
+                                   expectedContentLength: payload.count,
+                                   textEncodingName: nil)
+        urlSchemeTask.didReceive(response)
+        urlSchemeTask.didReceive(payload)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
 // MARK: - 自定义字体目录

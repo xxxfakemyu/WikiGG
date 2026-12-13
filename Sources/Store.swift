@@ -11,6 +11,7 @@ final class AppStore: ObservableObject {
     @Published var settings: AppSettings { didSet { persist(settings, "settings") } }
     @Published var customFonts: [CustomFont] { didSet { persist(customFonts, "customFonts") } }
     @Published var lastURLs: [String: String] { didSet { persist(lastURLs, "lastURLs") } }
+    @Published var fontCheckSummary: String = "打开任意页面后自动检测"
 
     private init() {
         sites = AppStore.restore([Site].self, "sites") ?? Site.presets
