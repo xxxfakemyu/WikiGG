@@ -316,7 +316,13 @@ enum FontCatalog {
     }
 
     static func checkScript(families: [String]) -> String {
-        let literal = jsString(families)
+        let literal: String
+        if let data = try? JSONEncoder().encode(families),
+           let text = String(data: data, encoding: .utf8) {
+            literal = text
+        } else {
+            literal = "[]"
+        }
         return """
         (function(){
           var fams = \(literal);
