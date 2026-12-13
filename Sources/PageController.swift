@@ -39,11 +39,10 @@ final class PageController: NSObject, ObservableObject {
     var fontSettings: FontSettings
     var customFonts: [CustomFont]
 
-    private let fontHandler = FontSchemeHandler()
-
     var onFinish: ((String, String) -> Void)?
     var onImage: ((URL) -> Void)?
 
+    private let startURLString: String?
     private var hasLoaded = false
     private var observers: [NSKeyValueObservation] = []
     private var watchdog: DispatchWorkItem?
@@ -53,8 +52,9 @@ final class PageController: NSObject, ObservableObject {
     static let mobileSafariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
     static let desktopSafariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
-    init(site: Site, settings: AppSettings, customFonts: [CustomFont]) {
+    init(site: Site, settings: AppSettings, customFonts: [CustomFont], startURL: String? = nil) {
         self.site = site
+        self.startURLString = startURL
         self.hideBanners = settings.hideBanners
         self.desktopUA = settings.desktopUserAgent
         self.openExternalInApp = settings.openExternalInApp
@@ -69,8 +69,6 @@ final class PageController: NSObject, ObservableObject {
         if #available(iOS 14.0, *) {
             conf.defaultWebpagePreferences.preferredContentMode = settings.desktopUserAgent ? .desktop : .mobile
         }
-
-        conf.setURLSchemeHandler(fontHandler, forURLScheme: FontCatalog.scheme)
 
         let userController = WKUserContentController()
         userController.add(self, name: "wikigg")
@@ -138,9 +136,17 @@ final class PageController: NSObject, ObservableObject {
     func loadIfNeeded() {
         guard !hasLoaded else { return }
         hasLoaded = true
-        guard let url = site.homeURL else { return }
         state = .loading
-        webView.load(URLRequest(url: url))
+        webView.load(URLRequest(url: initialURL()))
+    }
+
+    private func initialURL() -> URL {
+        if let raw = startURLString,
+           let url = URL(string: raw),
+           (url.host ?? "").lowercased() == site.host.lowercased() {
+            return url
+        }
+        return site.homeURL ?? URL(string: "https://" + site.host)!
     }
 
     func load(urlString: String) {

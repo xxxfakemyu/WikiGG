@@ -10,6 +10,7 @@ final class AppStore: ObservableObject {
     @Published var history: [HistoryItem] { didSet { persist(history, "history") } }
     @Published var settings: AppSettings { didSet { persist(settings, "settings") } }
     @Published var customFonts: [CustomFont] { didSet { persist(customFonts, "customFonts") } }
+    @Published var lastURLs: [String: String] { didSet { persist(lastURLs, "lastURLs") } }
 
     private init() {
         sites = AppStore.restore([Site].self, "sites") ?? Site.presets
@@ -17,6 +18,7 @@ final class AppStore: ObservableObject {
         history = AppStore.restore([HistoryItem].self, "history") ?? []
         settings = AppStore.restore(AppSettings.self, "settings") ?? AppSettings()
         customFonts = AppStore.restore([CustomFont].self, "customFonts") ?? []
+        lastURLs = AppStore.restore([String: String].self, "lastURLs") ?? [:]
         if sites.isEmpty { sites = Site.presets }
     }
 
@@ -119,6 +121,18 @@ final class AppStore: ObservableObject {
         let name = (safe.isEmpty ? "page" : String(safe.prefix(60))) + "-" + String(UUID().uuidString.prefix(6)) + ".pdf"
         try? data.write(to: pdfURL(name))
         return String(name)
+    }
+
+    // MARK: - 每站点最后地址
+
+    func setLastURL(_ id: UUID, url: String) {
+        guard url.hasPrefix("http") else { return }
+        if lastURLs[id.uuidString] == url { return }
+        lastURLs[id.uuidString] = url
+    }
+
+    func lastURL(for id: UUID) -> String? {
+        lastURLs[id.uuidString]
     }
 
     // MARK: - 自定义字体

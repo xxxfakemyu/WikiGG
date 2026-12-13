@@ -10,22 +10,27 @@ final class WebEngine: ObservableObject {
     func sync(sites: [Site],
               settings: AppSettings,
               customFonts: [CustomFont],
-              onFinish: @escaping (String, String, String) -> Void,
+              startURLs: [String: String],
+              onFinish: @escaping (UUID, String, String, String) -> Void,
               onImage: @escaping (URL) -> Void) {
         var next: [UUID: PageController] = [:]
         for site in sites {
             if let existing = controllers[site.id] {
                 next[site.id] = existing
             } else {
-                next[site.id] = PageController(site: site, settings: settings, customFonts: customFonts)
+                next[site.id] = PageController(site: site,
+                                               settings: settings,
+                                               customFonts: customFonts,
+                                               startURL: startURLs[site.id.uuidString])
             }
         }
 
         for site in sites {
             guard let controller = next[site.id] else { continue }
             let host = site.host
+            let siteID = site.id
             controller.onFinish = { title, url in
-                onFinish(title, url, host)
+                onFinish(siteID, title, url, host)
             }
             controller.onImage = onImage
         }

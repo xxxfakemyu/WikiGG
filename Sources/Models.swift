@@ -86,12 +86,13 @@ struct AppSettings: Codable, Equatable {
     var hideBanners: Bool = true
     var desktopUserAgent: Bool = false
     var openExternalInApp: Bool = false
+    var resumeLastPage: Bool = true
     var font = FontSettings()
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case hideBanners, desktopUserAgent, openExternalInApp, font
+        case hideBanners, desktopUserAgent, openExternalInApp, resumeLastPage, font
     }
 
     init(from decoder: Decoder) throws {
@@ -99,6 +100,7 @@ struct AppSettings: Codable, Equatable {
         hideBanners = try container.decodeIfPresent(Bool.self, forKey: .hideBanners) ?? true
         desktopUserAgent = try container.decodeIfPresent(Bool.self, forKey: .desktopUserAgent) ?? false
         openExternalInApp = try container.decodeIfPresent(Bool.self, forKey: .openExternalInApp) ?? false
+        resumeLastPage = try container.decodeIfPresent(Bool.self, forKey: .resumeLastPage) ?? true
         font = try container.decodeIfPresent(FontSettings.self, forKey: .font) ?? FontSettings()
     }
 }

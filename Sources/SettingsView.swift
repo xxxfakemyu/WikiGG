@@ -17,6 +17,11 @@ struct SettingsView: View {
                 set: { store.settings.desktopUserAgent = $0 })
     }
 
+    private var resumeLastPage: Binding<Bool> {
+        Binding(get: { store.settings.resumeLastPage },
+                set: { store.settings.resumeLastPage = $0 })
+    }
+
     private var openInApp: Binding<Bool> {
         Binding(get: { store.settings.openExternalInApp },
                 set: { store.settings.openExternalInApp = $0 })
@@ -26,9 +31,10 @@ struct SettingsView: View {
         NavigationView {
             Form {
                 Section(header: Text("阅读"),
-                        footer: Text("去除 wiki.gg 顶部横幅与广告位；桌面版会在页面加载后自动刷新一次")) {
+                        footer: Text("去除 wiki.gg 顶部横幅与广告位；桌面版会在页面加载后自动刷新一次。登录 wiki.gg 时记得勾「保持登录」，否则大退会掉登录。")) {
                     Toggle("隐藏横幅与广告位", isOn: hideBanners)
                     Toggle("使用桌面版排版", isOn: desktopUA)
+                    Toggle("启动恢复上次页面", isOn: resumeLastPage)
                 }
 
                 Section(header: Text("链接"),

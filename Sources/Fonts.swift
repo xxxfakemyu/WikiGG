@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 // MARK: - 字体方案
 
@@ -22,7 +21,7 @@ enum FontMode: String, Codable, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .site: return "不改站点排版，只把站点的网页字体换成本地内置，省流量、防加载失败"
+        case .site: return "不改站点排版，只把站点的网页字体换成本地内置，省流量、不怕加载失败"
         case .sans: return "全站正文强制无衬线，中文用思源黑体"
         case .serif: return "全站正文强制衬线，中文用思源宋体"
         case .system: return "全站使用 iOS 系统字体（苹方）"
@@ -81,32 +80,45 @@ struct CustomFont: Identifiable, Codable, Hashable {
     var familyName: String { "WikiGG-" + id.uuidString }
 }
 
-// MARK: - 内置字体表
+// MARK: - 字体文件与 CSS
 
-struct BundledFont {
+struct FontAsset {
+    let key: String
     let family: String
     let file: String
-    let weightRange: String
+    let mime: String
+    let format: String
+    let weight: String
 }
 
 enum FontCatalog {
 
-    static let bundled: [BundledFont] = [
-        BundledFont(family: "Nunito", file: "nunito.woff2", weightRange: "200 1000"),
-        BundledFont(family: "Open Sans", file: "opensans.woff2", weightRange: "300 800"),
-        BundledFont(family: "Rubik", file: "rubik.woff2", weightRange: "300 900"),
-        BundledFont(family: "Noto Sans SC", file: "notosanssc.woff2", weightRange: "100 900"),
-        BundledFont(family: "Noto Serif SC", file: "notoserifsc.woff2", weightRange: "200 900")
+    static let latinAssets: [FontAsset] = [
+        FontAsset(key: "nunito", family: "Nunito", file: "nunito.woff2",
+                  mime: "font/woff2", format: "woff2", weight: "200 1000"),
+        FontAsset(key: "opensans", family: "Open Sans", file: "opensans.woff2",
+                  mime: "font/woff2", format: "woff2", weight: "300 800"),
+        FontAsset(key: "rubik", family: "Rubik", file: "rubik.woff2",
+                  mime: "font/woff2", format: "woff2", weight: "300 900")
     ]
 
-    static let scheme = "wikiggfont"
+    static let sansSC = FontAsset(key: "notosanssc", family: "Noto Sans SC",
+                                  file: "notosanssc.woff2", mime: "font/woff2",
+                                  format: "woff2", weight: "100 900")
+
+    static let serifSC = FontAsset(key: "notoserifsc", family: "Noto Serif SC",
+                                   file: "notoserifsc.woff2", mime: "font/woff2",
+                                   format: "woff2", weight: "200 900")
 
     static let sansStack = "'Noto Sans SC', -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif"
     static let serifStack = "'Noto Serif SC', 'Songti SC', 'STSong', serif"
-    static let systemStack = "-apple-system, 'PingFang SC', system-ui, -apple-system-body, sans-serif"
+    static let systemStack = "-apple-system, 'PingFang SC', system-ui, sans-serif"
     static let nunitoStack = "'Nunito', -apple-system, 'PingFang SC', sans-serif"
     static let openSansStack = "'Open Sans', -apple-system, 'PingFang SC', sans-serif"
     static let rubikStack = "'Rubik', -apple-system, 'PingFang SC', sans-serif"
+
+    private static var base64Cache: [String: String] = [:]
+    private static let maxCustomBytes = 12 * 1024 * 1024
 
     static func stack(for choice: FontChoice, customFonts: [CustomFont]) -> String? {
         switch choice.raw {
@@ -126,29 +138,128 @@ enum FontCatalog {
         }
     }
 
-    static func fontFaceCSS(customFonts: [CustomFont]) -> String {
-        var css = ""
-        for font in bundled {
-            css += "@font-face{font-family:'\(font.family)';src:url('\(scheme)://local/\(font.file)') format('woff2');"
-            css += "font-weight:\(font.weightRange);font-style:normal;font-display:swap;}\n"
-        }
-        for font in customFonts {
-            let ext = (font.fileName as NSString).pathExtension.lowercased()
-            let format: String
-            switch ext {
-            case "woff2": format = "woff2"
-            case "woff": format = "woff"
-            case "otf": format = "opentype"
-            default: format = "truetype"
+    // MARK: 需要注入哪些字体
+
+    private static func needed(settings: FontSettings, customFonts: [CustomFont]) -> (assets: [FontAsset], customIDs: [UUID]) {
+        var keys = Set<String>()
+        var customs: [UUID] = []
+
+        func collect(_ choice: FontChoice) {
+            switch choice.raw {
+            case "nunito": keys.insert("nunito")
+            case "opensans": keys.insert("opensans")
+            case "rubik": keys.insert("rubik")
+            case "sans": keys.insert("notosanssc")
+            case "serif": keys.insert("notoserifsc")
+            default:
+                if let id = choice.customID,
+                   customFonts.contains(where: { $0.id == id }),
+                   !customs.contains(id) {
+                    customs.append(id)
+                }
             }
-            css += "@font-face{font-family:'\(font.familyName)';src:url('\(scheme)://custom/\(font.fileName)') format('\(format)');"
+        }
+
+        collect(settings.heading)
+        collect(settings.body)
+
+        switch settings.mode {
+        case .site:
+            keys.formUnion(["nunito", "opensans", "rubik"])
+        case .sans:
+            keys.insert("notosanssc")
+        case .serif:
+            keys.insert("notoserifsc")
+        case .system:
+            break
+        }
+
+        var assets: [FontAsset] = []
+        for asset in latinAssets + [sansSC, serifSC] where keys.contains(asset.key) {
+            assets.append(asset)
+        }
+        return (assets, customs)
+    }
+
+    // MARK: base64
+
+    private static func base64(for asset: FontAsset) -> String? {
+        if let cached = base64Cache[asset.key] { return cached }
+        guard let data = bundledData(named: asset.file), !data.isEmpty else { return nil }
+        let text = data.base64EncodedString()
+        base64Cache[asset.key] = text
+        return text
+    }
+
+    private static func base64(forCustom font: CustomFont) -> (String, String, String)? {
+        if let cached = base64Cache["custom:" + font.id.uuidString] {
+            return (cached, mime(for: font.fileName), format(for: font.fileName))
+        }
+        let url = CustomFontStore.directory.appendingPathComponent(font.fileName)
+        guard let data = try? Data(contentsOf: url), !data.isEmpty, data.count <= maxCustomBytes else {
+            return nil
+        }
+        let text = data.base64EncodedString()
+        base64Cache["custom:" + font.id.uuidString] = text
+        return (text, mime(for: font.fileName), format(for: font.fileName))
+    }
+
+    static func mime(for file: String) -> String {
+        switch (file as NSString).pathExtension.lowercased() {
+        case "woff2": return "font/woff2"
+        case "woff": return "font/woff"
+        case "otf": return "font/otf"
+        default: return "font/ttf"
+        }
+    }
+
+    static func format(for file: String) -> String {
+        switch (file as NSString).pathExtension.lowercased() {
+        case "woff2": return "woff2"
+        case "woff": return "woff"
+        case "otf": return "opentype"
+        default: return "truetype"
+        }
+    }
+
+    static func bundledData(named file: String) -> Data? {
+        let base = (file as NSString).deletingPathExtension
+        let ext = (file as NSString).pathExtension
+        if let url = Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Fonts") {
+            return try? Data(contentsOf: url)
+        }
+        if let url = Bundle.main.url(forResource: base, withExtension: ext) {
+            return try? Data(contentsOf: url)
+        }
+        return nil
+    }
+
+    // MARK: CSS
+
+    static func fontFaceCSS(settings: FontSettings, customFonts: [CustomFont]) -> String {
+        var css = ""
+        let plan = needed(settings: settings, customFonts: customFonts)
+
+        for asset in plan.assets {
+            guard let encoded = base64(for: asset) else { continue }
+            css += "@font-face{font-family:'\(asset.family)';"
+            css += "src:url(data:\(asset.mime);base64,\(encoded)) format('\(asset.format)');"
+            css += "font-weight:\(asset.weight);font-style:normal;font-display:swap;}\n"
+        }
+
+        for id in plan.customIDs {
+            guard let font = customFonts.first(where: { $0.id == id }),
+                  let (encoded, mimeType, formatType) = base64(forCustom: font) else { continue }
+            css += "@font-face{font-family:'\(font.familyName)';"
+            css += "src:url(data:\(mimeType);base64,\(encoded)) format('\(formatType)');"
             css += "font-weight:100 900;font-style:normal;font-display:swap;}\n"
         }
+
         return css
     }
 
     static func css(for settings: FontSettings, customFonts: [CustomFont]) -> String {
-        var css = fontFaceCSS(customFonts: customFonts)
+        var css = fontFaceCSS(settings: settings, customFonts: customFonts)
 
         let percent = Int((settings.scale * 100).rounded())
         if percent != 100 {
@@ -210,72 +321,6 @@ enum FontCatalog {
         }
         return text
     }
-
-    static func bundledData(named file: String) -> Data? {
-        let base = (file as NSString).deletingPathExtension
-        let ext = (file as NSString).pathExtension
-        if let url = Bundle.main.url(forResource: base, withExtension: ext) {
-            return try? Data(contentsOf: url)
-        }
-        if let url = Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Fonts") {
-            return try? Data(contentsOf: url)
-        }
-        return nil
-    }
-
-    static func mime(for file: String) -> String {
-        switch (file as NSString).pathExtension.lowercased() {
-        case "woff2": return "font/woff2"
-        case "woff": return "font/woff"
-        case "otf": return "font/otf"
-        default: return "font/ttf"
-        }
-    }
-}
-
-// MARK: - 本地字体协议
-
-final class FontSchemeHandler: NSObject, WKURLSchemeHandler {
-
-    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url else {
-            urlSchemeTask.didFailWithError(NSError(domain: "WikiGGFont", code: -1))
-            return
-        }
-        let file = url.lastPathComponent
-        let isCustom = (url.host ?? "") == "custom"
-
-        var data: Data?
-        if isCustom {
-            data = try? Data(contentsOf: CustomFontStore.directory.appendingPathComponent(file))
-        } else {
-            data = FontCatalog.bundledData(named: file)
-        }
-
-        guard let payload = data, !payload.isEmpty else {
-            urlSchemeTask.didFailWithError(NSError(domain: "WikiGGFont", code: -2))
-            return
-        }
-
-        let mime = FontCatalog.mime(for: file)
-        let headers = [
-            "Content-Type": mime,
-            "Content-Length": "\(payload.count)",
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "public, max-age=31536000"
-        ]
-        guard let response = HTTPURLResponse(url: url, statusCode: 200,
-                                             httpVersion: "HTTP/1.1",
-                                             headerFields: headers) else {
-            urlSchemeTask.didFailWithError(NSError(domain: "WikiGGFont", code: -3))
-            return
-        }
-        urlSchemeTask.didReceive(response)
-        urlSchemeTask.didReceive(payload)
-        urlSchemeTask.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
 // MARK: - 自定义字体目录

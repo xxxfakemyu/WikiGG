@@ -70,6 +70,7 @@ struct SiteEditorView: View {
     @State private var host = ""
     @State private var glyph = ""
     @State private var colorHex = "#3E8E5A"
+    @State private var path = "/"
 
     private let palette = ["#3E8E5A", "#2F6FD0", "#D98A1F", "#C4433D",
                            "#1E9C7A", "#7C5CD6", "#5B6472", "#B03E8E"]
@@ -98,6 +99,12 @@ struct SiteEditorView: View {
                         footer: Text("wiki.gg 子域名，例如 terraria.wiki.gg")) {
                     TextField("terraria.wiki.gg", text: $host)
                         .keyboardType(.URL)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                }
+                Section(header: Text("起始路径"),
+                        footer: Text("留空或填 / 进英文首页；填 /zh 每次进来直接是中文站")) {
+                    TextField("/zh", text: $path)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
@@ -152,6 +159,7 @@ struct SiteEditorView: View {
         host = site.host
         glyph = site.glyph
         colorHex = site.accentHex
+        path = site.path
     }
 
     private func save() {
@@ -164,12 +172,16 @@ struct SiteEditorView: View {
         }
         finalGlyph = String(finalGlyph.prefix(1)).uppercased()
 
+        var finalPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !finalPath.hasPrefix("/") { finalPath = "/" + finalPath }
+        if finalPath.isEmpty { finalPath = "/" }
+
         let site = Site(id: editing?.id ?? UUID(),
                         name: finalName,
                         host: finalHost,
                         glyph: finalGlyph,
                         accentHex: colorHex,
-                        path: "/",
+                        path: finalPath,
                         isBuiltIn: editing?.isBuiltIn ?? false)
         onSave(site)
         presentationMode.wrappedValue.dismiss()

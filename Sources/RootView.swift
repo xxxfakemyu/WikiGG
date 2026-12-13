@@ -3,6 +3,7 @@ import WebKit
 
 enum TopMenuAction {
     case favorite, pdf, share, safari, reload, library, sites, settings
+    case langZH, langEN
 }
 
 struct SheetRoute: Identifiable {
@@ -117,12 +118,25 @@ struct RootView: View {
         engine.sync(sites: store.sites,
                     settings: store.settings,
                     customFonts: store.customFonts,
-                    onFinish: { title, url, host in
+                    startURLs: startURLMap(),
+                    onFinish: { id, title, url, host in
                         store.addHistory(title: title, url: url, host: host)
+                        store.setLastURL(id, url: url)
                     },
                     onImage: { url in
                         shareImage(url)
                     })
+    }
+
+    private func startURLMap() -> [String: String] {
+        guard store.settings.resumeLastPage else { return [:] }
+        var map: [String: String] = [:]
+        for site in store.sites {
+            if let url = store.lastURL(for: site.id) {
+                map[site.id.uuidString] = url
+            }
+        }
+        return map
     }
 
     private func select(_ site: Site) {
@@ -196,6 +210,12 @@ struct RootView: View {
 
         case .settings:
             route = SheetRoute(kind: .settings)
+
+        case .langZH:
+            controller.load(urlString: "https://" + site.host + "/zh")
+
+        case .langEN:
+            controller.load(urlString: "https://" + site.host + "/")
         }
     }
 
@@ -291,6 +311,13 @@ struct TopBar: View {
                     }
                     Button { onMenu(.safari) } label: {
                         Label("在 Safari 打开", systemImage: "safari")
+                    }
+                    Divider()
+                    Button { onMenu(.langZH) } label: {
+                        Label("中文首页（/zh）", systemImage: "character.book.closed")
+                    }
+                    Button { onMenu(.langEN) } label: {
+                        Label("English 首页", systemImage: "globe")
                     }
                     Divider()
                     Button { onMenu(.library) } label: {
