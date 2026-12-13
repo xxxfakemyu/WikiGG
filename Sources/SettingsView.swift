@@ -55,6 +55,18 @@ struct SettingsView: View {
                     .disabled(clearing)
                 }
 
+                Section(header: Text("阅读外观")) {
+                    NavigationLink(destination: FontSettingsView().environmentObject(store)) {
+                        HStack {
+                            Label("字体", systemImage: "textformat")
+                            Spacer()
+                            Text(store.settings.font.mode.title)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
                 Section(header: Text("排查")) {
                     NavigationLink(destination: DiagnosticsView().environmentObject(store)) {
                         Label("网络诊断", systemImage: "waveform.path.ecg")

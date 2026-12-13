@@ -86,6 +86,21 @@ struct AppSettings: Codable, Equatable {
     var hideBanners: Bool = true
     var desktopUserAgent: Bool = false
     var openExternalInApp: Bool = false
+    var font = FontSettings()
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case hideBanners, desktopUserAgent, openExternalInApp, font
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hideBanners = try container.decodeIfPresent(Bool.self, forKey: .hideBanners) ?? true
+        desktopUserAgent = try container.decodeIfPresent(Bool.self, forKey: .desktopUserAgent) ?? false
+        openExternalInApp = try container.decodeIfPresent(Bool.self, forKey: .openExternalInApp) ?? false
+        font = try container.decodeIfPresent(FontSettings.self, forKey: .font) ?? FontSettings()
+    }
 }
 
 // MARK: - Color(hex:)

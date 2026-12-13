@@ -25,6 +25,11 @@ targets:
     sources:
       - path: Sources
       - path: Resources
+        excludes:
+          - "Fonts/**"
+      - path: Resources/Fonts
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hunchen.wikigg

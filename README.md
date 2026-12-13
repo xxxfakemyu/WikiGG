@@ -14,6 +14,9 @@
 - **深色模式**：跟随系统
 - **Cloudflare 兼容**：默认完整 Safari UA；验证页/加载失败有浮层提示，可重试、跳 Safari、复制链接
 - **网络诊断**：设置里一键测所有站点的 HTTP 状态，区分「Cloudflare 验证」和「超时/不通」
+- **本地字体**：内置 Nunito / Open Sans / Rubik / 思源黑体 / 思源宋体（GB2312 子集，4.3MB），通过 `wikiggfont://` 协议本地供字，站点不再去 Google Fonts 拉
+- **字体方案**：跟随站点 / 思源黑体 / 思源宋体 / 系统苹方，标题与正文可分开设，字号 85%–125%
+- **自定义字体**：文件 App 导入 ttf / otf / woff / woff2，出现在字体列表里
 
 ## 编译（无需 Mac）
 
@@ -48,5 +51,10 @@ Sources/
   LibraryView.swift    收藏与历史
   SearchAndShare.swift 搜索面板、分享、PDF 预览
   SettingsView.swift   设置
+  Fonts.swift          字体目录 / 本地字体协议 / CSS 注入
+  FontSettingsView.swift 字体设置页
+  DiagnosticsView.swift 网络诊断
+Resources/Fonts/       内置 woff2（可变字体，中文为 GB2312 子集）
 tools/make_icon.py     图标生成（Pillow，纯代码）
+tools/make_fonts.sh    字体下载与子集化脚本
 ```

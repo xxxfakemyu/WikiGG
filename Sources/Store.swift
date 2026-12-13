@@ -9,12 +9,14 @@ final class AppStore: ObservableObject {
     @Published var favorites: [FavoriteItem] { didSet { persist(favorites, "favorites") } }
     @Published var history: [HistoryItem] { didSet { persist(history, "history") } }
     @Published var settings: AppSettings { didSet { persist(settings, "settings") } }
+    @Published var customFonts: [CustomFont] { didSet { persist(customFonts, "customFonts") } }
 
     private init() {
         sites = AppStore.restore([Site].self, "sites") ?? Site.presets
         favorites = AppStore.restore([FavoriteItem].self, "favorites") ?? []
         history = AppStore.restore([HistoryItem].self, "history") ?? []
         settings = AppStore.restore(AppSettings.self, "settings") ?? AppSettings()
+        customFonts = AppStore.restore([CustomFont].self, "customFonts") ?? []
         if sites.isEmpty { sites = Site.presets }
     }
 
@@ -117,6 +119,45 @@ final class AppStore: ObservableObject {
         let name = (safe.isEmpty ? "page" : String(safe.prefix(60))) + "-" + String(UUID().uuidString.prefix(6)) + ".pdf"
         try? data.write(to: pdfURL(name))
         return String(name)
+    }
+
+    // MARK: - 自定义字体
+
+    @discardableResult
+    func importCustomFont(from url: URL) -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return false }
+        let ext = url.pathExtension.lowercased()
+        guard ["ttf", "otf", "woff", "woff2"].contains(ext) else { return false }
+
+        let fileName = UUID().uuidString + "." + ext
+        let target = CustomFontStore.directory.appendingPathComponent(fileName)
+        do {
+            try data.write(to: target)
+        } catch {
+            return false
+        }
+
+        var name = url.deletingPathExtension().lastPathComponent
+        if name.isEmpty { name = "自定义字体" }
+        if customFonts.contains(where: { $0.name == name }) {
+            name += " 2"
+        }
+        customFonts.append(CustomFont(id: UUID(), name: name, fileName: fileName))
+        return true
+    }
+
+    func deleteCustomFont(_ font: CustomFont) {
+        CustomFontStore.remove(fileName: font.fileName)
+        customFonts.removeAll { $0.id == font.id }
+        if let id = settings.font.heading.customID, id == font.id {
+            settings.font.heading = .inherit
+        }
+        if let id = settings.font.body.customID, id == font.id {
+            settings.font.body = .inherit
+        }
     }
 
     // MARK: - 缓存

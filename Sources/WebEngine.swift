@@ -9,6 +9,7 @@ final class WebEngine: ObservableObject {
 
     func sync(sites: [Site],
               settings: AppSettings,
+              customFonts: [CustomFont],
               onFinish: @escaping (String, String, String) -> Void,
               onImage: @escaping (URL) -> Void) {
         var next: [UUID: PageController] = [:]
@@ -16,7 +17,7 @@ final class WebEngine: ObservableObject {
             if let existing = controllers[site.id] {
                 next[site.id] = existing
             } else {
-                next[site.id] = PageController(site: site, settings: settings)
+                next[site.id] = PageController(site: site, settings: settings, customFonts: customFonts)
             }
         }
 
@@ -36,9 +37,9 @@ final class WebEngine: ObservableObject {
         }
     }
 
-    func apply(settings: AppSettings) {
+    func apply(settings: AppSettings, customFonts: [CustomFont]) {
         for controller in controllers.values {
-            controller.apply(settings: settings)
+            controller.apply(settings: settings, customFonts: customFonts)
         }
     }
 

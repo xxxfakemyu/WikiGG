@@ -36,6 +36,10 @@ final class PageController: NSObject, ObservableObject {
     var hideBanners: Bool
     var desktopUA: Bool
     var openExternalInApp: Bool
+    var fontSettings: FontSettings
+    var customFonts: [CustomFont]
+
+    private let fontHandler = FontSchemeHandler()
 
     var onFinish: ((String, String) -> Void)?
     var onImage: ((URL) -> Void)?
@@ -49,11 +53,13 @@ final class PageController: NSObject, ObservableObject {
     static let mobileSafariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
     static let desktopSafariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
-    init(site: Site, settings: AppSettings) {
+    init(site: Site, settings: AppSettings, customFonts: [CustomFont]) {
         self.site = site
         self.hideBanners = settings.hideBanners
         self.desktopUA = settings.desktopUserAgent
         self.openExternalInApp = settings.openExternalInApp
+        self.fontSettings = settings.font
+        self.customFonts = customFonts
         super.init()
 
         let conf = WKWebViewConfiguration()
@@ -64,12 +70,20 @@ final class PageController: NSObject, ObservableObject {
             conf.defaultWebpagePreferences.preferredContentMode = settings.desktopUserAgent ? .desktop : .mobile
         }
 
+        conf.setURLSchemeHandler(fontHandler, forURLScheme: FontCatalog.scheme)
+
         let userController = WKUserContentController()
         userController.add(self, name: "wikigg")
         let imageJS = WKUserScript(source: PageController.longPressScript,
                                    injectionTime: .atDocumentEnd,
                                    forMainFrameOnly: false)
         userController.addUserScript(imageJS)
+
+        let fontCSS = FontCatalog.css(for: settings.font, customFonts: customFonts)
+        let fontJS = WKUserScript(source: FontCatalog.injectionScript(css: fontCSS),
+                                  injectionTime: .atDocumentEnd,
+                                  forMainFrameOnly: true)
+        userController.addUserScript(fontJS)
 
         conf.userContentController = userController
 
@@ -189,8 +203,14 @@ final class PageController: NSObject, ObservableObject {
 
     // MARK: - 设置
 
-    func apply(settings: AppSettings) {
+    func apply(settings: AppSettings, customFonts: [CustomFont]) {
         openExternalInApp = settings.openExternalInApp
+        self.customFonts = customFonts
+
+        if fontSettings != settings.font {
+            fontSettings = settings.font
+            applyFonts()
+        }
 
         if desktopUA != settings.desktopUserAgent {
             desktopUA = settings.desktopUserAgent
@@ -207,6 +227,11 @@ final class PageController: NSObject, ObservableObject {
             hideBanners = settings.hideBanners
             setBanners(hidden: hideBanners)
         }
+    }
+
+    func applyFonts() {
+        let css = FontCatalog.css(for: fontSettings, customFonts: customFonts)
+        webView.evaluateJavaScript(FontCatalog.injectionScript(css: css), completionHandler: nil)
     }
 
     func setBanners(hidden: Bool) {

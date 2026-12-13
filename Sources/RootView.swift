@@ -76,7 +76,12 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.18), value: toastText)
         .onAppear { bootstrap() }
         .onChange(of: store.sites) { _ in sync() }
-        .onChange(of: store.settings) { newValue in engine.apply(settings: newValue) }
+        .onChange(of: store.settings) { newValue in
+            engine.apply(settings: newValue, customFonts: store.customFonts)
+        }
+        .onChange(of: store.customFonts) { _ in
+            engine.apply(settings: store.settings, customFonts: store.customFonts)
+        }
         .sheet(item: $route) { item in
             switch item.kind {
             case .sites:
@@ -111,6 +116,7 @@ struct RootView: View {
     private func sync() {
         engine.sync(sites: store.sites,
                     settings: store.settings,
+                    customFonts: store.customFonts,
                     onFinish: { title, url, host in
                         store.addHistory(title: title, url: url, host: host)
                     },
