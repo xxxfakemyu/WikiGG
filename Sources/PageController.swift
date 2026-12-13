@@ -2,6 +2,23 @@ import UIKit
 import WebKit
 import Combine
 
+// MARK: - 页面状态
+
+enum PageState: Equatable {
+    case idle
+    case loading
+    case ready
+    case challenge
+    case failed(String)
+
+    var isBlocking: Bool {
+        switch self {
+        case .challenge, .failed: return true
+        default: return false
+        }
+    }
+}
+
 final class PageController: NSObject, ObservableObject {
 
     let site: Site
@@ -14,6 +31,7 @@ final class PageController: NSObject, ObservableObject {
     @Published var canGoBack: Bool = false
     @Published var canGoForward: Bool = false
     @Published var loadFailed: Bool = false
+    @Published var state: PageState = .idle
 
     var hideBanners: Bool
     var desktopUA: Bool
@@ -24,8 +42,12 @@ final class PageController: NSObject, ObservableObject {
 
     private var hasLoaded = false
     private var observers: [NSKeyValueObservation] = []
+    private var watchdog: DispatchWorkItem?
+    private var probeAttempt = 0
 
-    private static let desktopUAString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+    // 完整 Safari UA：Cloudflare 才会按正常浏览器放行
+    static let mobileSafariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
+    static let desktopSafariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
     init(site: Site, settings: AppSettings) {
         self.site = site
@@ -37,6 +59,7 @@ final class PageController: NSObject, ObservableObject {
         let conf = WKWebViewConfiguration()
         conf.allowsInlineMediaPlayback = true
         conf.defaultWebpagePreferences.allowsContentJavaScript = true
+        conf.websiteDataStore = .default()
         if #available(iOS 14.0, *) {
             conf.defaultWebpagePreferences.preferredContentMode = settings.desktopUserAgent ? .desktop : .mobile
         }
@@ -56,9 +79,9 @@ final class PageController: NSObject, ObservableObject {
         view.allowsBackForwardNavigationGestures = true
         view.allowsLinkPreview = true
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
-        if settings.desktopUserAgent {
-            view.customUserAgent = PageController.desktopUAString
-        }
+        view.customUserAgent = settings.desktopUserAgent
+            ? PageController.desktopSafariUA
+            : PageController.mobileSafariUA
 
         let refresh = UIRefreshControl()
         refresh.tintColor = UIColor(hexString: site.accentHex)
@@ -102,16 +125,20 @@ final class PageController: NSObject, ObservableObject {
         guard !hasLoaded else { return }
         hasLoaded = true
         guard let url = site.homeURL else { return }
+        state = .loading
         webView.load(URLRequest(url: url))
     }
 
     func load(urlString: String) {
         guard let url = URL(string: urlString) else { return }
         hasLoaded = true
+        state = .loading
         webView.load(URLRequest(url: url))
     }
 
     func reload() {
+        state = .loading
+        probeAttempt = 0
         if let url = webView.url {
             webView.load(URLRequest(url: url))
         } else {
@@ -170,8 +197,10 @@ final class PageController: NSObject, ObservableObject {
             if #available(iOS 14.0, *) {
                 webView.configuration.defaultWebpagePreferences.preferredContentMode = desktopUA ? .desktop : .mobile
             }
-            webView.customUserAgent = desktopUA ? PageController.desktopUAString : nil
-            if webView.url != nil { webView.reload() }
+            webView.customUserAgent = desktopUA
+                ? PageController.desktopSafariUA
+                : PageController.mobileSafariUA
+            if webView.url != nil { reload() }
         }
 
         if hideBanners != settings.hideBanners {
@@ -185,6 +214,71 @@ final class PageController: NSObject, ObservableObject {
             webView.evaluateJavaScript(PageController.bannerScript, completionHandler: nil)
         } else {
             webView.evaluateJavaScript("(function(){var e=document.getElementById('wikigg-hide');if(e){e.remove();}})();", completionHandler: nil)
+        }
+    }
+
+    // MARK: - 页面探测
+
+    private func finishReady() {
+        state = .ready
+        if let title = webView.title, !title.isEmpty {
+            pageTitle = title
+        } else {
+            pageTitle = site.name
+        }
+        if let url = webView.url?.absoluteString {
+            currentURL = url
+        }
+        onFinish?(pageTitle, currentURL)
+    }
+
+    private func armWatchdog() {
+        watchdog?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            if self.state == .loading || self.state == .idle {
+                self.probePage(attempt: 0)
+            }
+        }
+        watchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0, execute: work)
+    }
+
+    private func probePage(attempt: Int) {
+        probeAttempt = attempt
+        let js = "(function(){try{var b=document.body?document.body.innerText:'';return (document.title||'')+'\\u0001'+String(b.length);}catch(e){return '';}})()"
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                if self.webView.isLoading && attempt < 10 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        self.probePage(attempt: attempt + 1)
+                    }
+                    return
+                }
+                guard let raw = result as? String else {
+                    self.finishReady()
+                    return
+                }
+                let parts = raw.components(separatedBy: "\u{0001}")
+                let title = parts.first ?? ""
+                let length = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+                let lower = title.lowercased()
+
+                let isChallenge = lower.contains("just a second") || lower.contains("attention required")
+                let isBlank = title.isEmpty && length == 0
+
+                if isChallenge || isBlank {
+                    self.state = .challenge
+                    if attempt < 4 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                            self.probePage(attempt: attempt + 1)
+                        }
+                    }
+                } else {
+                    self.finishReady()
+                }
+            }
         }
     }
 
@@ -242,21 +336,16 @@ extension PageController: WKNavigationDelegate {
         loadFailed = false
         isLoading = true
         progress = 0
+        if state != .loading { state = .loading }
+        armWatchdog()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoading = false
         endRefresh()
         progress = 1
-        if let title = webView.title, !title.isEmpty {
-            pageTitle = title
-        } else {
-            pageTitle = site.name
-        }
-        if let url = webView.url?.absoluteString {
-            currentURL = url
-        }
-        onFinish?(pageTitle, currentURL)
+        watchdog?.cancel()
+        probePage(attempt: 0)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -276,6 +365,18 @@ extension PageController: WKNavigationDelegate {
         if ns.code == NSURLErrorCancelled { return }
         if ns.domain == "WebKitErrorDomain" { return }
         loadFailed = true
+        let reason: String
+        switch ns.code {
+        case NSURLErrorNotConnectedToInternet: reason = "设备未联网"
+        case NSURLErrorTimedOut: reason = "连接超时，该域名可能被网络拦截"
+        case NSURLErrorCannotFindHost: reason = "域名解析失败"
+        case NSURLErrorCannotConnectToHost: reason = "无法连接到服务器"
+        case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted:
+            reason = "TLS 证书校验失败，疑似被中间拦截"
+        case NSURLErrorNetworkConnectionLost: reason = "连接被中断"
+        default: reason = ns.localizedDescription
+        }
+        state = .failed("\(reason)\n（\(ns.domain) \(ns.code)）")
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -295,6 +396,18 @@ extension PageController: WKNavigationDelegate {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
             decisionHandler(.cancel)
             return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if let http = navigationResponse.response as? HTTPURLResponse, http.statusCode == 403 {
+            let mitigated = http.value(forHTTPHeaderField: "cf-mitigated") ?? ""
+            if mitigated.lowercased() == "challenge" {
+                DispatchQueue.main.async { [weak self] in
+                    self?.state = .challenge
+                }
+            }
         }
         decisionHandler(.allow)
     }

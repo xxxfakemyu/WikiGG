@@ -48,6 +48,7 @@ struct RootView: View {
                                 .allowsHitTesting(item.id == selectedID)
                         }
                     }
+                    PageStatusOverlay(controller: controller, site: site)
                 }
                 Divider()
                 BottomBar(controller: controller,
@@ -385,5 +386,105 @@ struct BottomBar: View {
         }
         .padding(.horizontal, 10)
         .background(Color(UIColor.secondarySystemBackground))
+    }
+}
+
+
+// MARK: - 加载状态浮层（验证 / 失败）
+
+struct PageStatusOverlay: View {
+    @ObservedObject var controller: PageController
+    let site: Site
+    @State private var copied = false
+
+    var body: some View {
+        if controller.state == .challenge {
+            card(icon: "hand.raised.fill",
+                 tint: .orange,
+                 title: "站点正在人机验证",
+                 message: "wiki.gg 前面有 Cloudflare 验证，正常几秒内会自动通过。如果一直停在这里，点「用 Safari 打开」。",
+                 showSpinner: true)
+        } else if case .failed(let reason) = controller.state {
+            card(icon: "exclamationmark.triangle.fill",
+                 tint: .red,
+                 title: "打不开这个页面",
+                 message: reason,
+                 showSpinner: false)
+        } else {
+            EmptyView()
+        }
+    }
+
+    private func card(icon: String, tint: Color, title: String, message: String, showSpinner: Bool) -> some View {
+        ZStack {
+            Color(UIColor.systemBackground).opacity(0.97)
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.14)).frame(width: 56, height: 56)
+                    Image(systemName: icon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(tint)
+                }
+
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if showSpinner {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("等待验证通过…")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.top, 2)
+                }
+
+                HStack(spacing: 8) {
+                    actionButton("重试", tint: site.accent) {
+                        controller.reload()
+                    }
+                    actionButton("用 Safari 打开", tint: .blue) {
+                        openInSafari()
+                    }
+                    actionButton(copied ? "已复制" : "复制链接", tint: .gray) {
+                        UIPasteboard.general.string = controller.currentURL.isEmpty ? "https://" + site.host : controller.currentURL
+                        copied = true
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(22)
+            .frame(maxWidth: 320)
+            .background(RoundedRectangle(cornerRadius: 18).fill(Color(UIColor.secondarySystemBackground)))
+            .shadow(color: Color.black.opacity(0.12), radius: 18, y: 8)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 30)
+        }
+    }
+
+    private func actionButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(tint)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(tint.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openInSafari() {
+        let raw = controller.currentURL.isEmpty ? "https://" + site.host : controller.currentURL
+        if let url = URL(string: raw) {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
     }
 }

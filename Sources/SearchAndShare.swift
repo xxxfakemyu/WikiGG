@@ -49,6 +49,9 @@ struct SearchSheet: View {
                         Button { openPath("/") } label: {
                             Label("回到首页", systemImage: "house")
                         }
+                        Button { openPath("/zh") } label: {
+                            Label("中文首页（/zh）", systemImage: "character.book.closed")
+                        }
                         Button { openPath("/wiki/Special:AllPages") } label: {
                             Label("全部页面", systemImage: "list.bullet")
                         }

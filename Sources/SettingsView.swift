@@ -55,6 +55,12 @@ struct SettingsView: View {
                     .disabled(clearing)
                 }
 
+                Section(header: Text("排查")) {
+                    NavigationLink(destination: DiagnosticsView().environmentObject(store)) {
+                        Label("网络诊断", systemImage: "waveform.path.ecg")
+                    }
+                }
+
                 Section(header: Text("关于")) {
                     HStack {
                         Text("版本")
